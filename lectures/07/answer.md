@@ -77,7 +77,7 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：実装
+- どこまで進んだか：発展1
 - やったこと：workshop3上に専用実行環境を構築し、TerraformによってAWS上にチャットアプリをデプロイした。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
 
@@ -150,12 +150,76 @@
 
 <!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
 
-- 接続先と、使ったモデル：
+- 接続先と、使ったモデル：Gemini API（gemini-3.5-flash-lite）。LambdaからHTTPSで接続した。
 - API の仕様（認証・リクエストとレスポンスの形）：
+
+  - generateContent APIを使用。
+  - 認証：x-goog-api-keyヘッダー。
+  - 入力：contents、parts、generationConfig。
+  - 会話履歴のassistantをmodelに変換。
+  - 出力：candidatesのcontent.parts。
+  - トークン数：usageMetadata。
+  - Python標準ライブラリurllib.requestを使用。
+  - HTTPタイムアウトは20秒に設定。
+
 - API キーの渡し方：
+
+  AWS Secrets Managerにキーを登録し、
+  LambdaのIAMロールには対象シークレットだけの
+  GetSecretValue権限を追加した。
+  TerraformにはARNのみを渡し、
+  キー本体をコードやstateに保存しない構成とした。
+
 - 観測した失敗と、その原因・修正の根拠：
+
+  Gemini APIの接続エラーは観測されなかった。
+  ブラウザでの入力ミスにより再試行したが、
+  システムエラーではない。
+
+  原状復帰時にはZIPハッシュの不一致を観測した。
+  Git上のソース内容は一致していたが、
+  umask 077でのgit restoreにより
+  index.pyの権限が644から600に変化していた。
+  ZIP内のファイル属性を確認し、
+  chmod 644で初回のZIPハッシュに復元できた。
+  ソースの一致だけでなく、ビルド成果物の
+  一致を検証する重要性を確認した。
+
 - 動作の結果（Lambda のログなど）：
+
+  Plan: 1 to add, 1 to change, 0 to destroy.
+  Apply complete! Resources: 1 added, 1 changed, 0 destroyed.
+
+  ブラウザから3問を送信し、再試行分を評価対象とした。
+
+  | 質問 | 入力tokens | 出力tokens | 実行時間(ms) | 終了理由 |
+  |---|---:|---:|---:|---|
+  | 桃太郎 | 9 | 75 | 933.94 | STOP |
+  | 動物について | 96 | 31 | 540.48 | STOP |
+  | クラウド | 152 | 83 | 15003.11 | STOP |
+
+  全試行でGeminiの正常終了を確認した。
+  会話履歴の蓄積に伴い入力トークン数が増加した。
+  外部APIの応答時間には大きな変動があったが、
+  遅延原因は今回のログからは特定できない。
+
 - 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+
+  - Plan: 0 to add, 1 to change, 1 to destroy.
+  - Apply complete! Resources: 0 added, 1 changed, 1 destroyed.
+  - ORIGINAL_ZIP_HASH: PASS
+  - CODE_HASH_RESTORED: PASS
+  - NO_CHANGE_CHECK: PASS
+  - Using model: us.amazon.nova-lite-v1:0
+  - HTTP_STATUS: 200
+  - MODEL_RESTORE: PASS
+  - BEDROCK_RESPONSE: PASS
+
+  復旧後はAWS CLIからLambdaを直接呼び出して
+  推論成功を確認した。
+  Gemini用IAMポリシーは削除済み。
+  Secrets Manager本体は最終片付け時に削除する。
+
 
 ### 発展2 の記録
 
